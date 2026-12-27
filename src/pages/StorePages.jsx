@@ -10,6 +10,7 @@ import {
   removeWishlistItem,
   toggleWishlistItem,
 } from "../features/store";
+import { login, register, resetPassword, saveAuthResponse } from "../api/auth";
 
 const money = (value) => `$${value.toFixed(2)}`;
 const itemPrice = (item) =>
@@ -285,34 +286,75 @@ export const CheckoutPage = () => {
 
 export const AuthPage = ({ mode = "login" }) => {
   const [showPassword, setShowPassword] = useState(false);
+  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const titles = { login: "Sign in", register: "Create an account", forgot: "Reset your password" };
+  // This deliberately accepts normal RFC-style mailbox names, including `+`
+  // aliases used by generated addresses, without imposing a domain allowlist.
+  const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const updateField = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
+  const generateEmail = () => {
+    const id = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    setForm((current) => ({ ...current, email: `customer+${id}@example.invalid` }));
+    setError("");
+  };
+  const submit = async (event) => {
+    event.preventDefault();
+    const email = form.email.trim().toLowerCase();
+    setError("");
+    setMessage("");
+    if (!isValidEmail(email)) return setError("Enter a valid email address.");
+    if (mode === "register" && !form.name.trim()) return setError("Enter your full name.");
+    if (form.password.length < 8) return setError("Password must be at least 8 characters.");
+
+    setIsSubmitting(true);
+    try {
+      if (mode === "register") {
+        const response = await register({ name: form.name.trim(), email, password: form.password });
+        saveAuthResponse(response);
+        setMessage("Account created successfully. You can now sign in.");
+      } else if (mode === "login") {
+        const response = await login({ email, password: form.password });
+        saveAuthResponse(response);
+        setMessage("Signed in successfully.");
+      } else {
+        await resetPassword({ email, password: form.password });
+        setMessage("Password reset successfully. You can now sign in.");
+      }
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   return (
     <>
       <BreadCrumb />
       <Container className="px-4">
         <section className="mx-auto max-w-lg py-12">
-          <form onSubmit={(event) => { event.preventDefault(); setMessage("Authentication is not connected. No account data was sent or changed."); }} className="space-y-5 rounded-xl border border-gray_100 p-6 shadow-sm sm:p-8">
+          <form onSubmit={submit} noValidate className="space-y-5 rounded-xl border border-gray_100 p-6 shadow-sm sm:p-8">
             <h1 className="heading2 text-gray_900">{titles[mode]}</h1>
-            {mode === "register" && <label className="block text-sm text-gray_700">Full name<input required autoComplete="name" className="mt-1 w-full rounded border border-gray_200 p-3" /></label>}
-            <label className="block text-sm text-gray_700">Email address<input required type="email" autoComplete="email" className="mt-1 w-full rounded border border-gray_200 p-3" /></label>
-            {mode !== "forgot" && (
-              <label className="block text-sm text-gray_700">Password
+            {mode === "register" && <label className="block text-sm text-gray_700">Full name<input required value={form.name} onChange={updateField("name")} autoComplete="name" className="mt-1 w-full rounded border border-gray_200 p-3" /></label>}
+            <label className="block text-sm text-gray_700">Email address<input required type="email" value={form.email} onChange={updateField("email")} autoComplete="email" className="mt-1 w-full rounded border border-gray_200 p-3" /></label>
+            {mode === "register" && <button type="button" onClick={generateEmail} className="text-sm text-primary_700 underline">Use a generated email address</button>}
+            <label className="block text-sm text-gray_700">{mode === "forgot" ? "New password" : "Password"}
                 <span className="mt-1 flex rounded border border-gray_200">
-                  <input required minLength={8} type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} className="min-w-0 flex-1 rounded p-3 outline-none" />
+                  <input required minLength={8} value={form.password} onChange={updateField("password")} type={showPassword ? "text" : "password"} autoComplete={mode === "login" ? "current-password" : "new-password"} className="min-w-0 flex-1 rounded p-3 outline-none" />
                   <button type="button" onClick={() => setShowPassword((value) => !value)} className="px-3 text-primary_700" aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? "Hide" : "Show"}</button>
                 </span>
               </label>
-            )}
-            {message && <p role="status" className="rounded bg-warning_50 p-3 text-sm text-gray_800">{message}</p>}
-            <button type="submit" className="w-full rounded bg-primary_500 px-5 py-3 font-semibold text-white hover:bg-primary_600">{mode === "forgot" ? "Send reset request" : titles[mode]}</button>
+            {error && <p role="alert" className="rounded bg-warning_50 p-3 text-sm text-gray_800">{error}</p>}
+            {message && <p role="status" className="rounded bg-success_50 p-3 text-sm text-gray_800">{message}</p>}
+            <button disabled={isSubmitting} type="submit" className="w-full rounded bg-primary_500 px-5 py-3 font-semibold text-white hover:bg-primary_600 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? "Please wait..." : mode === "forgot" ? "Reset password" : titles[mode]}</button>
             <div className="flex flex-wrap justify-between gap-3 text-sm text-primary_700">
               {mode !== "login" && <Link to="/login" className="underline">Sign in</Link>}
               {mode !== "register" && <Link to="/register" className="underline">Create account</Link>}
               {mode !== "forgot" && <Link to="/forgot-password" className="underline">Forgot password?</Link>}
             </div>
-            <p className="text-xs text-gray_500">Authentication screens are presentation-only until an authentication service is integrated.</p>
+            <p className="text-xs text-gray_500">Demo accounts are saved only in this browser. No email is sent.</p>
           </form>
         </section>
       </Container>
